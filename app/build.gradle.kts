@@ -254,7 +254,10 @@ android {
             // this one. Add "dev.wander.android.opentagviewer.debug" (with the debug keystore
             // SHA-1) to the key's restrictions if you need maps to render in debug builds.
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // forkBuild is passed only by fork-release.yml, which tags the release with this exact
+            // versionName so Obtainium's version detection matches. Local builds stay "-debug".
+            versionNameSuffix = "-debug" +
+                ((project.findProperty("forkBuild") as String?)?.let { ".$it" } ?: "")
 
             // **`-debug` says this is not a release; it does not say which build.**
             // `versionName` is a committed literal, so every commit after 1.0.5 reports 1.0.5

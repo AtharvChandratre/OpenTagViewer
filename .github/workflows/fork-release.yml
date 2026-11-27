@@ -59,14 +59,17 @@ jobs:
           printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug-keystore.jks
 
       - name: Build the debug APK
-        run: ./gradlew :app:assembleDebug --console=plain
+        run: ./gradlew :app:assembleDebug -PforkBuild=${{ github.run_number }} --console=plain
 
+      # The tag is the APK's own versionName (e.g. 1.2.0-debug.12), read back from the build
+      # rather than rebuilt here, so Obtainium's version detection sees them as equal
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           SHORT_SHA="$(git rev-parse --short HEAD)"
-          TAG="build-${{ github.run_number }}"
+          TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' app/build/outputs/apk/debug/output-metadata.json)"
+          case "$TAG" in *-debug.${{ github.run_number }}) ;; *) echo "::error::Unexpected versionName $TAG"; exit 1;; esac
           APK="OpenTagViewer-${TAG}-${SHORT_SHA}.apk"
           mv app/build/outputs/apk/debug/app-debug.apk "$APK"
           gh release create "$TAG" "$APK" \
