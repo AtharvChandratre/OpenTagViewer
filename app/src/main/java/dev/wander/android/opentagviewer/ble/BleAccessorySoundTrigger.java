@@ -2,6 +2,7 @@ package dev.wander.android.opentagviewer.ble;
 
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
+import android.util.Log;
 
 import java.util.Map;
 import java.util.Set;
@@ -246,6 +247,11 @@ public class BleAccessorySoundTrigger<D> implements AccessorySoundTrigger {
                 .concatMap(update -> {
                     final boolean isRetryableFailure = update.getPhase() == BleSoundTriggerPhase.DONE
                             && update.getResult().getStatus() == BleSoundTriggerStatus.FAILED;
+                    if (isRetryableFailure) {
+                        // The retry swallows this, so without the log a ring that never happens says nothing about why
+                        Log.w("BleAccessorySoundTrigger", "GATT attempt failed (" + (attemptsLeft - 1)
+                                + " left): " + update.getResult().getMessage());
+                    }
                     if (!isRetryableFailure || attemptsLeft <= 1) {
                         return Observable.just(update);
                     }

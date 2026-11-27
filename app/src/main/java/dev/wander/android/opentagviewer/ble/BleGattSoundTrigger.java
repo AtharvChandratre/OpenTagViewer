@@ -25,7 +25,7 @@ import lombok.NoArgsConstructor;
 /**
  * Play-sound GATT trigger for Find My / DULT-compatible accessories.
  *
- * <p>Tries three known protocols, in the same priority order as AirGuard
+ * <p>Tries three known protocols, in the same priority order as AirGuard's AirTag type
  * (https://github.com/seemoo-lab/AirGuard, Apache-2.0) uses - the UUIDs and opcodes are verified
  * against that project's current source ({@code database/models/device/types/AppleFindMy.kt} for
  * the DULT and AirTag-specific paths, {@code GoogleFindMyNetwork.kt} for confirming Google's own
@@ -132,13 +132,15 @@ public final class BleGattSoundTrigger {
                         }
                     }
 
-                    if (dult != null) {
+                    // Only AirTags carry the 7DFC service, and AirGuard's AirTag type tries it
+                    // before DULT/FindMy (AirTag.kt's soundProtocolPriority override)
+                    if (airtag != null) {
+                        pendingProtocolName = "AirTag";
+                        writeCharacteristicCompat(gatt, airtag, AIRTAG_PLAY_VALUE);
+                    } else if (dult != null) {
                         enableNotifyThenWrite(gatt, dult, DULT_START_OPCODE, PROTOCOL_DULT);
                     } else if (findMy != null) {
                         enableNotifyThenWrite(gatt, findMy, FINDMY_START_OPCODE, "FindMy (fd44)");
-                    } else if (airtag != null) {
-                        pendingProtocolName = "AirTag";
-                        writeCharacteristicCompat(gatt, airtag, AIRTAG_PLAY_VALUE);
                     } else {
                         finish(new BleSoundTriggerResult(BleSoundTriggerStatus.NO_SOUND_SERVICE, null,
                                 "No known sound service found (checked DULT, FindMy, AirTag)"));
@@ -160,7 +162,7 @@ public final class BleGattSoundTrigger {
                         writeCharacteristicCompat(gatt, characteristic, opcode);
                         return;
                     }
-                    writeDescriptorCompat(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                    writeDescriptorCompat(gatt, descriptor, cccdValueFor(characteristic));
                 }
 
                 @Override
@@ -220,6 +222,14 @@ public final class BleGattSoundTrigger {
             }
         }
         return null;
+    }
+
+    /** DULT and FindMy control points indicate rather than notify; enabling the wrong one is
+     * what AirGuard's writeCharacteristic avoids by reading the properties first. */
+    private static byte[] cccdValueFor(final BluetoothGattCharacteristic characteristic) {
+        return (characteristic.getProperties() & BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                ? BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                : BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;
     }
 
     @SuppressLint("MissingPermission")
@@ -282,7 +292,7 @@ public final class BleGattSoundTrigger {
                     if (descriptor == null) {
                         writeCharacteristicCompat(gatt, this.dult, DULT_STOP_OPCODE);
                     } else {
-                        writeDescriptorCompat(gatt, descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                        writeDescriptorCompat(gatt, descriptor, cccdValueFor(this.dult));
                     }
                 }
 
