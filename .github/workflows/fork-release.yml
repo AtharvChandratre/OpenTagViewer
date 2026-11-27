@@ -1,0 +1,76 @@
+name: Fork release (Obtainium)
+
+# Builds the debug APK on every push to main and publishes it as a GitHub release, so Obtainium
+# pointed at this fork picks it up. Fork-only: upstream releases go through build-release.yml.
+#
+# **Every build must be signed with the same key**, or Android refuses the update and the only
+# way forward is an uninstall - which loses the Apple sign-in, the imported tags and their history
+# (allowBackup is false). So this fails rather than falling back to a generated key the way
+# build-debug.yml does. The secret is the debug.keystore of the machine local builds are made on,
+# which also lets a local `adb install -r` and an Obtainium update replace each other.
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "gradle.properties"
+      - "settings.gradle.kts"
+      - "scripts/build_unicorn_stub_wheel.py"
+      - ".github/workflows/fork-release.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'AtharvChandratre/OpenTagViewer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set Up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Prepare build files
+        env:
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY || 'maps_key_default_value' }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          chmod +x ./gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          echo "MAPS_API_KEY=$MAPS_API_KEY" > secrets.properties
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::DEBUG_KEYSTORE_BASE64 is not set. A build signed with any other key cannot update the installed app."
+            exit 1
+          fi
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > app/debug-keystore.jks
+
+      - name: Build the debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          TAG="build-${{ github.run_number }}"
+          APK="OpenTagViewer-${TAG}-${SHORT_SHA}.apk"
+          mv app/build/outputs/apk/debug/app-debug.apk "$APK"
+          gh release create "$TAG" "$APK" \
+            --target "$GITHUB_SHA" \
+            --title "Build ${{ github.run_number }} (${SHORT_SHA})" \
+            --notes "$(git log -1 --pretty=%B)" \
+            --latest
